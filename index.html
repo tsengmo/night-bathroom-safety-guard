@@ -1,1 +1,393 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>夜間如廁安全守護 Night Bathroom Safety Guard</title><style>body{font-family:system-ui,"Noto Sans TC",sans-serif;margin:0;background:#0b1220;color:#e8eefc}main{max-width:960px;margin:auto;padding:24px}h1{font-size:2rem}.sub{color:#aebbd6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}.card{background:#16213a;border:1px solid #2a3a5f;border-radius:16px;padding:18px}.big{font-size:2.2rem;font-weight:800}button{background:#f59e0b;border:0;padding:12px 18px;border-radius:10px;font-weight:700;cursor:pointer;margin:4px}button.alt{background:#38bdf8}input{width:100%}.ok{color:#4ade80}.warn{color:#fbbf24}.bad{color:#f87171}li{margin:6px 0}code{color:#7dd3fc}footer{color:#94a3b8;margin-top:24px}</style></head><body><main><h1>🌙 夜間如廁安全守護</h1><p class="sub">Night Bathroom Safety Guard｜ESP32 + PIR / mmWave + 照度感測 + MQTT 長照 AIoT 儀表板（示範模擬，可接真實感測器）</p><div class="grid"><section class="card"><h2>目前狀態</h2><div class="big ok" id="state">睡眠中</div><p id="detail">床邊壓力墊：有人｜浴室：無人</p></section><section class="card"><h2>浴室停留計時</h2><div class="big" id="timer">00:00</div><p>逾時門檻 <b id="limitLabel">15</b> 分鐘</p><input type="range" id="limit" min="3" max="30" value="15"></section><section class="card"><h2>夜間照明</h2><div class="big" id="lux">3 lux</div><p id="light">走道導引燈：待命（離床自動亮起）</p></section><section class="card"><h2>今晚統計</h2><p>起床次數：<b id="count">0</b></p><p>平均停留：<b id="avg">—</b></p><p>警示次數：<b id="alerts">0</b></p></section></div><section class="card" style="margin-top:16px"><h2>情境模擬</h2><button onclick="getUp()">模擬離床如廁</button><button class="alt" onclick="back()">模擬回到床上</button><button onclick="fast()">快轉停留 +5 分鐘</button><button class="alt" onclick="resetAll()">重置</button><h3>事件紀錄</h3><ul id="log"></ul></section><section class="card" style="margin-top:16px"><h2>系統架構</h2><p>床邊壓力墊 / PIR 偵測離床 → ESP32 點亮走道導引燈 → mmWave 確認浴室有人並計時 → 逾時以 MQTT <code>care/bathroom/alert</code> 通知照護者 LINE / App；長時間無移動再升級為緊急警示。所有判斷在本機完成，不需攝影機，保護隱私。</p></section><footer>作者：曾默（tsengmo）｜MIT License｜本頁為示範，不取代醫療或照護專業判斷。</footer></main><script>let sec=0,on=false,trips=0,alertN=0,total=0,alerted=false;const $=id=>document.getElementById(id);function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}function log(m){let li=document.createElement('li');li.textContent=new Date().toLocaleTimeString('zh-TW')+' '+m;$('log').prepend(li)}function render(){$('timer').textContent=fmt(sec);let lim=+$('limit').value;$('limitLabel').textContent=lim;if(on&&sec>=lim*60&&!alerted){alerted=true;alertN++;$('alerts').textContent=alertN;$('state').textContent='⚠️ 停留逾時';$('state').className='big bad';log('停留逾時，已透過 MQTT 通知照護者');}else if(on&&sec>=lim*60*0.7){$('state').textContent='留意中';$('state').className='big warn'}}setInterval(()=>{if(on){sec++;render()}},1000);function getUp(){if(on)return;on=true;sec=0;alerted=false;trips++;$('count').textContent=trips;$('state').textContent='如廁中';$('state').className='big warn';$('detail').textContent='床邊壓力墊：無人｜浴室：有人';$('lux').textContent='45 lux';$('light').textContent='走道導引燈：已亮起（暖光防眩）';log('偵測離床，導引燈亮起，開始計時');render()}function back(){if(!on)return;on=false;total+=sec;$('avg').textContent=fmt(Math.round(total/trips));$('state').textContent='睡眠中';$('state').className='big ok';$('detail').textContent='床邊壓力墊：有人｜浴室：無人';$('lux').textContent='3 lux';$('light').textContent='走道導引燈：待命（離床自動亮起）';log('已回到床上，本次停留 '+fmt(sec));sec=0;render()}function fast(){if(on){sec+=300;render()}}function resetAll(){sec=0;on=false;trips=0;alertN=0;total=0;$('count').textContent=0;$('alerts').textContent=0;$('avg').textContent='—';$('log').innerHTML='';back();render()}$('limit').oninput=render;log('系統就緒，等待離床事件');</script></body></html>
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>夜間如廁安全守護｜Night Bathroom Safety Guard</title>
+<meta name="description" content="床邊壓力墊＋PIR 路徑感測＋如廁停留超時提醒，無攝影機、ESP32、MQTT、AI 風險分數。">
+<style>
+:root{
+  --bg:#0b1220;--bg2:#0f1a2e;--card:#152238;--card2:#1a2b47;--line:#263a5c;
+  --text:#eef4ff;--muted:#9fb3d1;--accent:#38bdf8;--accent2:#818cf8;
+  --ok:#34d399;--warn:#fbbf24;--danger:#fb7185;--radius:18px;
+  --shadow:0 12px 32px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;background:radial-gradient(1000px 500px at 15% -10%,#1e3a5f 0,transparent 60%),radial-gradient(900px 500px at 90% 0,#312e81 0,transparent 55%),var(--bg);color:var(--text);line-height:1.6}
+a{color:var(--accent)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 18px 48px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:22px 0 14px}
+.brand{display:flex;gap:14px;align-items:center;min-width:260px}
+.logo{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:30px;background:linear-gradient(135deg,#0ea5e9,#6366f1);box-shadow:var(--shadow)}
+h1{font-size:clamp(24px,4vw,36px);margin:0;line-height:1.2;letter-spacing:.02em}
+.subtitle{color:var(--muted);margin-top:4px;font-size:14px}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badge{font-size:12px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(21,34,56,.85);color:var(--muted)}
+.badge b{color:var(--text);font-weight:700}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 0 4px rgba(52,211,153,.15);animation:pulse 1.8s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.hero{display:grid;grid-template-columns:1.35fr .85fr;gap:16px;margin:10px 0 16px}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.card h2,.card h3{margin:0 0 8px;font-size:17px}
+.card p{color:var(--muted);margin:6px 0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.kpi{background:rgba(11,18,32,.55);border:1px solid var(--line);border-radius:14px;padding:12px}
+.kpi .label{font-size:12px;color:var(--muted)}
+.kpi .value{font-size:26px;font-weight:800;line-height:1.2}
+.kpi .unit{font-size:12px;color:var(--muted);font-weight:500}
+.risk-wrap{display:flex;gap:16px;align-items:center}
+.gauge{position:relative;width:148px;height:148px;flex:0 0 auto}
+.gauge svg{transform:rotate(-90deg)}
+.gauge .center{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.gauge .score{font-size:38px;font-weight:900;line-height:1}
+.gauge .level{font-size:13px;color:var(--muted)}
+.progress{height:10px;background:#0b1220;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:8px 0}
+.progress>i{display:block;height:100%;width:20%;background:linear-gradient(90deg,var(--ok),var(--warn),var(--danger));transition:width .6s ease}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button{appearance:none;border:1px solid var(--line);background:#0f1f3a;color:var(--text);padding:10px 14px;border-radius:12px;cursor:pointer;font:inherit;font-size:14px;transition:.15s}
+button:hover{border-color:var(--accent);transform:translateY(-1px)}
+button.primary{background:linear-gradient(135deg,#0284c7,#4f46e5);border-color:transparent;font-weight:700}
+button.active{background:#164e63;border-color:var(--accent);color:#e0f2fe}
+select{background:#0f1f3a;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0}
+.sensor{display:flex;gap:14px;align-items:flex-start}
+.icon{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:24px;background:rgba(56,189,248,.12);border:1px solid var(--line);flex:0 0 auto}
+.state{margin-left:auto;font-size:12px;font-weight:800;padding:5px 9px;border-radius:999px;white-space:nowrap}
+.state.ok{background:rgba(52,211,153,.15);color:#6ee7b7}
+.state.warn{background:rgba(251,191,36,.16);color:#fcd34d}
+.state.danger{background:rgba(251,113,133,.16);color:#fda4af}
+.state.idle{background:rgba(159,179,209,.14);color:var(--muted)}
+.big{font-size:22px;font-weight:800}
+.muted{color:var(--muted);font-size:13px}
+.path{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:8px;align-items:stretch;margin-top:12px}
+.node{border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center;background:rgba(11,18,32,.5);transition:.3s}
+.node .emoji{font-size:30px}
+.node.active{border-color:var(--accent);background:rgba(14,116,233,.18);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+.node.alert{border-color:var(--danger);background:rgba(190,24,93,.18)}
+.arrow{display:grid;place-items:center;color:var(--muted);font-size:22px}
+.charts{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin:16px 0}
+canvas{width:100%;height:260px;display:block;background:rgba(11,18,32,.55);border:1px solid var(--line);border-radius:14px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;color:var(--muted);font-size:13px;margin-top:8px}
+.legend i{display:inline-block;width:22px;height:4px;border-radius:99px;vertical-align:middle;margin-right:6px}
+.alerts{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px;max-height:340px;overflow:auto}
+.alerts li{display:flex;gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:rgba(11,18,32,.5)}
+.alerts .time{color:var(--muted);font-size:12px;white-space:nowrap;padding-top:2px}
+.alerts .tag{font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;margin-right:6px}
+.tag.info{background:rgba(56,189,248,.16);color:#7dd3fc}
+.tag.warn{background:rgba(251,191,36,.16);color:#fcd34d}
+.tag.danger{background:rgba(251,113,133,.16);color:#fda4af}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:700}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#0b1220;border:1px solid var(--line);padding:2px 6px;border-radius:7px;font-size:.92em;word-break:break-all}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+.notice{border-color:rgba(251,191,36,.45);background:linear-gradient(180deg,rgba(120,53,15,.35),var(--card))}
+footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
+@media(max-width:960px){.hero,.charts,.two{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){
+  .wrap{padding:14px 12px 36px}.grid{grid-template-columns:1fr}.path{grid-template-columns:1fr}.arrow{transform:rotate(90deg);padding:2px}
+  .risk-wrap{flex-direction:column;align-items:flex-start}.gauge{margin:0 auto}
+  .brand{align-items:flex-start}.logo{width:48px;height:48px;font-size:25px}
+  canvas{height:220px}table{font-size:13px}th,td{padding:8px 5px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">🌙</div>
+      <div>
+        <h1>夜間如廁安全守護</h1>
+        <div class="subtitle">Night Bathroom Safety Guard｜床邊壓力墊 × PIR 路徑 × 如廁停留超時</div>
+      </div>
+    </div>
+    <div class="badges" aria-label="系統狀態">
+      <span class="badge"><span class="dot"></span><b id="connState">模擬模式運行中</b></span>
+      <span class="badge">📷 <b>無攝影機</b> 隱私優先</span>
+      <span class="badge">🧠 ESP32 + MQTT</span>
+      <span class="badge">🕐 <b id="clock">--:--:--</b></span>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="card">
+      <h2>🛏️ 今晚守護概況</h2>
+      <p>長輩夜間起床時，床邊壓力墊先偵測離床，走道 PIR 確認移動方向並自動點亮夜燈；進入浴室後開始計時，停留過久或長時間無動作時，立即提醒家人查看。全程不裝攝影機、不錄影、不錄音。</p>
+      <div class="kpis">
+        <div class="kpi"><div class="label">🌙 今晚起床次數</div><div class="value"><span id="kpiTrips">2</span> <span class="unit">次</span></div></div>
+        <div class="kpi"><div class="label">🚶 目前狀態</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiState">臥床休息</div></div>
+        <div class="kpi"><div class="label">🚽 本次停留</div><div class="value"><span id="kpiDwell">0</span> <span class="unit">秒</span></div></div>
+        <div class="kpi"><div class="label">💡 夜燈</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiLight">關閉</div></div>
+      </div>
+      <div class="controls" aria-label="模擬情境">
+        <button class="primary" id="btnPlay">⏸️ 暫停模擬</button>
+        <button data-scenario="normal" class="scenario active">✅ 正常如廁</button>
+        <button data-scenario="timeout" class="scenario">⏰ 久坐超時</button>
+        <button data-scenario="fall" class="scenario">🚨 無動作警示</button>
+        <button data-scenario="frequent" class="scenario">🔁 頻繁夜尿</button>
+        <label class="muted">速度
+          <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
+        </label>
+      </div>
+      <p class="muted">模擬模式：不需硬體即可展示完整流程。接上 ESP32 後，同一套欄位可改由 MQTT 即時資料驅動。</p>
+    </div>
+
+    <div class="card">
+      <h2>🧠 AI 風險分數</h2>
+      <div class="risk-wrap">
+        <div class="gauge" aria-label="AI 風險分數儀表">
+          <svg width="148" height="148" viewBox="0 0 148 148">
+            <circle cx="74" cy="74" r="62" fill="none" stroke="#263a5c" stroke-width="14"/>
+            <circle id="gaugeArc" cx="74" cy="74" r="62" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-dasharray="389.6" stroke-dashoffset="330"/>
+          </svg>
+          <div class="center"><div><div class="score" id="riskScore">15</div><div class="level" id="riskLevel">低風險</div></div></div>
+        </div>
+        <div style="flex:1;min-width:180px">
+          <div class="muted">離床頻率</div><div class="progress"><i id="barFreq"></i></div>
+          <div class="muted">移動速度異常</div><div class="progress"><i id="barSpeed"></i></div>
+          <div class="muted">停留時間</div><div class="progress"><i id="barDwell"></i></div>
+          <p id="riskReason">目前作息穩定，移動路徑完整，未見異常停留。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>🧭 夜間路徑即時追蹤</h2>
+    <p>依序點亮代表感測事件成立；若順序中斷或停在同一節點過久，系統會提高風險分數並發出提醒。</p>
+    <div class="path" id="path">
+      <div class="node active" data-node="bed"><div class="emoji">🛏️</div><b>床邊</b><div class="muted">壓力墊</div></div>
+      <div class="arrow">→</div>
+      <div class="node" data-node="hall"><div class="emoji">🚶</div><b>走道</b><div class="muted">PIR + 夜燈</div></div>
+      <div class="arrow">→</div>
+      <div class="node" data-node="door"><div class="emoji">🚪</div><b>浴室門</b><div class="muted">磁簧開關</div></div>
+      <div class="arrow">→</div>
+      <div class="node" data-node="toilet"><div class="emoji">🚽</div><b>如廁中</b><div class="muted">停留計時</div></div>
+    </div>
+  </section>
+
+  <section class="grid" aria-label="感測器卡片">
+    <article class="card sensor"><div class="icon">🛏️</div><div><h3>床邊壓力墊</h3><div class="big" id="bedVal">臥床中</div><div class="muted" id="bedSub">壓力穩定，未離床</div></div><span class="state ok" id="bedState">正常</span></article>
+    <article class="card sensor"><div class="icon">👀</div><div><h3>走道 PIR</h3><div class="big" id="pirVal">無移動</div><div class="muted" id="pirSub">HC-SR501 人體紅外線</div></div><span class="state idle" id="pirState">待機</span></article>
+    <article class="card sensor"><div class="icon">🚪</div><div><h3>浴室門磁</h3><div class="big" id="doorVal">關閉</div><div class="muted" id="doorSub">磁簧開關 reed switch</div></div><span class="state idle" id="doorState">待機</span></article>
+    <article class="card sensor"><div class="icon">⏱️</div><div><h3>如廁停留計時</h3><div class="big"><span id="dwellVal">0</span> 秒</div><div class="muted">提醒門檻 <span id="dwellLimit">600</span> 秒（模擬加速顯示）</div></div><span class="state ok" id="dwellState">正常</span></article>
+    <article class="card sensor"><div class="icon">💡</div><div><h3>走道夜燈</h3><div class="big" id="lightVal">關閉</div><div class="muted">離床自動點亮，回床延遲熄滅</div></div><span class="state idle" id="lightState">待機</span></article>
+    <article class="card sensor"><div class="icon">📡</div><div><h3>MQTT 上報</h3><div class="big" id="mqttVal">每 5 秒</div><div class="muted"><code>home/night-bathroom/state</code></div></div><span class="state ok" id="mqttState">已連線（模擬）</span></article>
+  </section>
+
+  <section class="charts">
+    <div class="card">
+      <h2>📈 即時風險與停留趨勢</h2>
+      <canvas id="chartTrend" width="900" height="320" aria-label="即時趨勢圖"></canvas>
+      <div class="legend"><span><i style="background:#38bdf8"></i>AI 風險分數</span><span><i style="background:#fbbf24"></i>停留時間（正規化）</span><span><i style="background:#fb7185"></i>警示門檻 70</span></div>
+    </div>
+    <div class="card">
+      <h2>🌙 每小時起床次數</h2>
+      <canvas id="chartHourly" width="520" height="320" aria-label="每小時起床次數圖"></canvas>
+      <div class="legend"><span>22:00–06:00 夜間分布，頻繁起床會納入風險評估</span></div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="card">
+      <h2>🔔 即時事件與警示</h2>
+      <ul class="alerts" id="alerts"></ul>
+    </div>
+    <div class="card">
+      <h2>🔌 硬體與 MQTT</h2>
+      <table>
+        <thead><tr><th>項目</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td>主控</td><td>ESP32 DevKit（Arduino）</td></tr>
+          <tr><td>感測</td><td>床邊壓力墊／FSR、HC-SR501 PIR、門磁簧開關</td></tr>
+          <tr><td>輸出</td><td>夜燈繼電器／MOSFET、蜂鳴器（可選）</td></tr>
+          <tr><td>狀態主題</td><td><code>home/night-bathroom/state</code></td></tr>
+          <tr><td>警示主題</td><td><code>home/night-bathroom/alert</code></td></tr>
+          <tr><td>指令主題</td><td><code>home/night-bathroom/cmd</code></td></tr>
+        </tbody>
+      </table>
+      <p class="muted">韌體位於 <code>firmware/night-bathroom-safety-guard.ino</code>，Wi-Fi 僅使用佔位符，部署前請自行填入。</p>
+    </div>
+  </section>
+
+  <section class="card notice">
+    <h2>⚠️ 安全聲明</h2>
+    <p>本專案為居家輔助提醒與展示系統，<b>不是醫療器材</b>，不能取代醫療診斷、照護人員巡視或緊急救援。感測結果可能受安裝位置、環境與個人習慣影響；若長輩身體不適或發生跌倒，請立即聯絡家人、照護人員或緊急服務。</p>
+  </section>
+
+  <footer>夜間如廁安全守護 Night Bathroom Safety Guard｜無攝影機、尊重隱私、讓家人睡得安心 🌙</footer>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+let playing = true, scenario = "normal", tick = 0, phase = 0, dwell = 0, trips = 2, risk = 15;
+let trendRisk = Array.from({length:48},(_,i)=>14+Math.sin(i/5)*4);
+let trendDwell = Array.from({length:48},()=>4);
+let hourly = [1,2,1,0,1,2,1,0]; // 22,23,00,01,02,03,04,05
+const phases = {
+  normal:    ["bed","hall","door","toilet","toilet","door","hall","bed"],
+  timeout:   ["bed","hall","door","toilet","toilet","toilet","toilet","toilet"],
+  fall:      ["bed","hall","hall","hall","hall","hall","hall","hall"],
+  frequent:  ["bed","hall","door","toilet","door","hall","bed","hall"]
+};
+const phaseText = {bed:"臥床休息",hall:"走道移動中",door:"浴室門口",toilet:"如廁中"};
+
+function nowTime(){ return new Date().toLocaleTimeString("zh-TW",{hour12:false}); }
+function addAlert(level,title,msg){
+  const li=document.createElement("li");
+  const tag = level==="danger"?"緊急":level==="warn"?"提醒":"資訊";
+  li.innerHTML = `<span class="time">${nowTime()}</span><div><span class="tag ${level}">${tag}</span><b></b><div class="muted"></div></div>`;
+  li.querySelector("b").textContent = title;
+  li.querySelector(".muted").textContent = msg;
+  const list=$("alerts"); list.prepend(li);
+  while(list.children.length>12) list.lastChild.remove();
+}
+function setState(id,text,cls){ const el=$(id); el.textContent=text; el.className="state "+cls; }
+
+function computeRisk(node){
+  let base = {bed:12,hall:28,door:32,toilet:38}[node] || 15;
+  if(scenario==="timeout") base += clamp(dwell/6,0,48);
+  if(scenario==="fall" && node==="hall") base += clamp(phase*9,0,58);
+  if(scenario==="frequent") base += 24;
+  return Math.round(clamp(base + Math.sin(tick/3)*3, 4, 98));
+}
+
+function render(node){
+  dwell = node==="toilet" ? dwell + 15 : (node==="bed" ? 0 : dwell);
+  risk = computeRisk(node);
+  $("clock").textContent = nowTime();
+  $("kpiTrips").textContent = trips;
+  $("kpiState").textContent = phaseText[node];
+  $("kpiDwell").textContent = dwell;
+  $("dwellVal").textContent = dwell;
+  const lightOn = node!=="bed";
+  $("kpiLight").textContent = lightOn ? "開啟" : "關閉";
+  $("lightVal").textContent = lightOn ? "開啟（暖光）" : "關閉";
+  setState("lightState", lightOn?"運作中":"待機", lightOn?"ok":"idle");
+
+  $("bedVal").textContent = node==="bed" ? "臥床中" : "已離床";
+  $("bedSub").textContent = node==="bed" ? "壓力穩定，未離床" : "壓力墊釋放，判定離床";
+  setState("bedState", node==="bed"?"正常":"離床中", node==="bed"?"ok":"warn");
+
+  const moving = node==="hall" && scenario!=="fall";
+  $("pirVal").textContent = node==="hall" ? (scenario==="fall" ? "長時間無動作" : "偵測到移動") : "無移動";
+  $("pirSub").textContent = scenario==="fall" && node==="hall" ? "PIR 觸發後逾時未再移動，請查看" : "HC-SR501 人體紅外線";
+  setState("pirState", scenario==="fall"&&node==="hall"?"警示":moving?"移動中":"待機",
+           scenario==="fall"&&node==="hall"?"danger":moving?"warn":"idle");
+
+  const doorOpen = node==="door" || node==="toilet";
+  $("doorVal").textContent = doorOpen ? "開啟／已進入" : "關閉";
+  $("doorSub").textContent = doorOpen ? "門磁分離，進入浴室計時" : "磁簧開關 reed switch";
+  setState("doorState", doorOpen?"已進入":"待機", doorOpen?"warn":"idle");
+
+  const dwellWarn = dwell>=180, dwellDanger = dwell>=300;
+  setState("dwellState", dwellDanger?"超時警示":dwellWarn?"接近門檻":"正常",
+           dwellDanger?"danger":dwellWarn?"warn":"ok");
+
+  document.querySelectorAll(".node").forEach(n=>{
+    n.classList.toggle("active", n.dataset.node===node);
+    n.classList.toggle("alert", (scenario==="fall"&&n.dataset.node==="hall"&&risk>=70) ||
+                                 (scenario==="timeout"&&n.dataset.node==="toilet"&&risk>=70));
+  });
+
+  $("riskScore").textContent = risk;
+  const level = risk>=70?"高風險":risk>=40?"中風險":"低風險";
+  $("riskLevel").textContent = level;
+  const arc=$("gaugeArc"), circ=389.6;
+  arc.style.strokeDashoffset = String(circ*(1-risk/100));
+  arc.style.stroke = risk>=70?"#fb7185":risk>=40?"#fbbf24":"#34d399";
+  $("barFreq").style.width = clamp((scenario==="frequent"?82:trips*14),5,100)+"%";
+  $("barSpeed").style.width = clamp(scenario==="fall"?88:node==="hall"?42:16,5,100)+"%";
+  $("barDwell").style.width = clamp(dwell/4,4,100)+"%";
+  $("riskReason").textContent =
+    risk>=70 ? "風險偏高：停留或無動作時間過長，建議家人立即查看。" :
+    risk>=40 ? "夜間活動中：路徑與停留時間持續監測中。" :
+               "目前作息穩定，移動路徑完整，未見異常停留。";
+
+  trendRisk.push(risk); trendRisk.shift();
+  trendDwell.push(clamp(dwell/4,0,100)); trendDwell.shift();
+  drawTrend(); drawHourly();
+}
+
+function drawLine(ctx,data,w,h,color){
+  ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin="round";
+  data.forEach((v,i)=>{
+    const x=34+(w-48)*i/(data.length-1), y=h-28-(h-52)*clamp(v,0,100)/100;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }); ctx.stroke();
+}
+function drawTrend(){
+  const c=$("chartTrend"),ctx=c.getContext("2d"),w=c.width,h=c.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle="rgba(159,179,209,.22)";ctx.lineWidth=1;ctx.fillStyle="#9fb3d1";ctx.font="13px sans-serif";
+  [0,25,50,75,100].forEach(v=>{const y=h-28-(h-52)*v/100;ctx.beginPath();ctx.moveTo(34,y);ctx.lineTo(w-14,y);ctx.stroke();ctx.fillText(String(v),6,y+4);});
+  const y70=h-28-(h-52)*.7;ctx.strokeStyle="rgba(251,113,133,.75)";ctx.setLineDash([7,6]);
+  ctx.beginPath();ctx.moveTo(34,y70);ctx.lineTo(w-14,y70);ctx.stroke();ctx.setLineDash([]);
+  drawLine(ctx,trendDwell,w,h,"#fbbf24"); drawLine(ctx,trendRisk,w,h,"#38bdf8");
+}
+function drawHourly(){
+  const c=$("chartHourly"),ctx=c.getContext("2d"),w=c.width,h=c.height;
+  const labels=["22時","23時","00時","01時","02時","03時","04時","05時"];
+  ctx.clearRect(0,0,w,h);ctx.font="13px sans-serif";
+  const max=Math.max(4,...hourly), bw=(w-56)/hourly.length;
+  hourly.forEach((v,i)=>{
+    const bh=(h-70)*v/max,x=34+i*bw+8,y=h-38-bh;
+    ctx.fillStyle=i===5?"#818cf8":"#38bdf8";
+    ctx.beginPath();ctx.roundRect(x,y,bw-16,bh,7);ctx.fill();
+    ctx.fillStyle="#eef4ff";ctx.textAlign="center";ctx.fillText(String(v),x+(bw-16)/2,y-7);
+    ctx.fillStyle="#9fb3d1";ctx.fillText(labels[i],x+(bw-16)/2,h-14);
+  }); ctx.textAlign="left";
+}
+
+let lastNode="bed", alerted=false;
+function step(){
+  if(!playing) return;
+  tick++;
+  const seq=phases[scenario], node=seq[phase%seq.length];
+  if(node!==lastNode){
+    if(node==="hall"&&lastNode==="bed"){trips++;hourly[5]=Math.min(6,hourly[5]+ (scenario==="frequent"?1:0));addAlert("info","偵測到離床","壓力墊釋放，走道夜燈已自動開啟。");}
+    if(node==="toilet") addAlert("info","已進入浴室","門磁觸發，開始如廁停留計時。");
+    if(node==="bed"&&lastNode!=="bed"){addAlert("info","已安全回床","路徑完整結束，夜燈將延遲熄滅。");alerted=false;dwell=0;}
+    lastNode=node;
+  }
+  render(node);
+  if(risk>=70&&!alerted){
+    alerted=true;
+    addAlert("danger", scenario==="fall"?"走道長時間無動作":"如廁停留超時",
+      "AI 風險分數 "+risk+"，已透過 MQTT 發送警示，請家人查看。");
+  } else if(risk>=45&&scenario==="frequent"&&tick%8===0){
+    addAlert("warn","今晚起床較頻繁","頻繁夜尿已納入風險評估，建議白天留意飲水與作息。");
+  }
+  phase++;
+}
+
+$("btnPlay").addEventListener("click",()=>{
+  playing=!playing;
+  $("btnPlay").textContent=playing?"⏸️ 暫停模擬":"▶️ 繼續模擬";
+  $("connState").textContent=playing?"模擬模式運行中":"模擬已暫停";
+});
+document.querySelectorAll(".scenario").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll(".scenario").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active"); scenario=btn.dataset.scenario;
+    phase=0; dwell=0; lastNode="bed"; alerted=false;
+    if(scenario==="frequent"){trips=5;hourly=[1,2,2,1,2,3,2,1];}
+    addAlert("info","切換模擬情境",btn.textContent.trim()+"，重新開始展示流程。");
+    step();
+  });
+});
+let timer=setInterval(step,900);
+$("speed").addEventListener("change",e=>{
+  clearInterval(timer); timer=setInterval(step,900/Number(e.target.value));
+});
+addAlert("info","系統啟動","模擬模式已啟動，感測器與 MQTT 狀態正常。");
+addAlert("info","夜間守護開始","22:00 後自動進入夜間模式，夜燈待命。");
+render("bed"); step();
+window.addEventListener("resize",()=>{drawTrend();drawHourly();});
+</script>
+</body>
+</html>
