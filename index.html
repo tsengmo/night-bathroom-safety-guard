@@ -4,18 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>夜間如廁安全守護｜Night Bathroom Safety Guard</title>
-<meta name="description" content="床邊壓力墊＋PIR 路徑感測＋如廁停留超時提醒，無攝影機、ESP32、MQTT、AI 風險分數。">
+<meta name="description" content="床邊壓力墊＋PIR 路徑感測＋如廁停留超時提醒，無攝影機、ESP32、MQTT、AI 風險分數（預設真實模式）。">
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
 :root{
-  --bg:#0b1220;--bg2:#0f1a2e;--card:#152238;--card2:#1a2b47;--line:#263a5c;
+  --bg:#0b1220;--card:#152238;--card2:#1a2b47;--line:#263a5c;
   --text:#eef4ff;--muted:#9fb3d1;--accent:#38bdf8;--accent2:#818cf8;
   --ok:#34d399;--warn:#fbbf24;--danger:#fb7185;--radius:18px;
   --shadow:0 12px 32px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{margin:0;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;background:radial-gradient(1000px 500px at 15% -10%,#1e3a5f 0,transparent 60%),radial-gradient(900px 500px at 90% 0,#312e81 0,transparent 55%),var(--bg);color:var(--text);line-height:1.6}
-a{color:var(--accent)}
 .wrap{max-width:1240px;margin:0 auto;padding:20px 18px 48px}
 header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:22px 0 14px}
 .brand{display:flex;gap:14px;align-items:center;min-width:260px}
@@ -25,7 +24,9 @@ h1{font-size:clamp(24px,4vw,36px);margin:0;line-height:1.2;letter-spacing:.02em}
 .badges{display:flex;flex-wrap:wrap;gap:8px}
 .badge{font-size:12px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(21,34,56,.85);color:var(--muted)}
 .badge b{color:var(--text);font-weight:700}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 0 4px rgba(52,211,153,.15);animation:pulse 1.8s infinite}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-right:6px;box-shadow:0 0 0 4px rgba(251,191,36,.15);animation:pulse 1.8s infinite}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(52,211,153,.15)}
+.dot.danger{background:var(--danger);box-shadow:0 0 0 4px rgba(251,113,133,.18)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
 .hero{display:grid;grid-template-columns:1.35fr .85fr;gap:16px;margin:10px 0 16px}
 .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
@@ -43,13 +44,16 @@ h1{font-size:clamp(24px,4vw,36px);margin:0;line-height:1.2;letter-spacing:.02em}
 .gauge .score{font-size:38px;font-weight:900;line-height:1}
 .gauge .level{font-size:13px;color:var(--muted)}
 .progress{height:10px;background:#0b1220;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:8px 0}
-.progress>i{display:block;height:100%;width:20%;background:linear-gradient(90deg,var(--ok),var(--warn),var(--danger));transition:width .6s ease}
-.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.progress>i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--ok),var(--warn),var(--danger));transition:width .6s ease}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
 button{appearance:none;border:1px solid var(--line);background:#0f1f3a;color:var(--text);padding:10px 14px;border-radius:12px;cursor:pointer;font:inherit;font-size:14px;transition:.15s}
 button:hover{border-color:var(--accent);transform:translateY(-1px)}
 button.primary{background:linear-gradient(135deg,#0284c7,#4f46e5);border-color:transparent;font-weight:700}
 button.active{background:#164e63;border-color:var(--accent);color:#e0f2fe}
-select{background:#0f1f3a;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit}
+select,input[type=text]{background:#0f1f3a;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px}
+input[type=text]{min-width:0}
+.conn-form{display:grid;grid-template-columns:2fr 1.4fr auto;gap:10px;margin-top:14px;align-items:end}
+.conn-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0}
 .sensor{display:flex;gap:14px;align-items:flex-start}
 .icon{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:24px;background:rgba(56,189,248,.12);border:1px solid var(--line);flex:0 0 auto}
@@ -84,7 +88,7 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#0b12
 .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
 .notice{border-color:rgba(251,191,36,.45);background:linear-gradient(180deg,rgba(120,53,15,.35),var(--card))}
 footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
-@media(max-width:960px){.hero,.charts,.two{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:960px){.hero,.charts,.two{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}.kpis{grid-template-columns:repeat(2,1fr)}.conn-form{grid-template-columns:1fr}}
 @media(max-width:640px){
   .wrap{padding:14px 12px 36px}.grid{grid-template-columns:1fr}.path{grid-template-columns:1fr}.arrow{transform:rotate(90deg);padding:2px}
   .risk-wrap{flex-direction:column;align-items:flex-start}.gauge{margin:0 auto}
@@ -104,7 +108,7 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
       </div>
     </div>
     <div class="badges" aria-label="系統狀態">
-      <span class="badge"><span class="dot"></span><b id="connState">模擬模式運行中</b></span>
+      <span class="badge"><span class="dot" id="connDot"></span><b id="connState">真實模式 · 連線 MQTT 中…</b></span>
       <span class="badge">📷 <b>無攝影機</b> 隱私優先</span>
       <span class="badge">🧠 ESP32 + MQTT</span>
       <span class="badge">🕐 <b id="clock">--:--:--</b></span>
@@ -116,22 +120,44 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
       <h2>🛏️ 今晚守護概況</h2>
       <p>長輩夜間起床時，床邊壓力墊先偵測離床，走道 PIR 確認移動方向並自動點亮夜燈；進入浴室後開始計時，停留過久或長時間無動作時，立即提醒家人查看。全程不裝攝影機、不錄影、不錄音。</p>
       <div class="kpis">
-        <div class="kpi"><div class="label">🌙 今晚起床次數</div><div class="value"><span id="kpiTrips">2</span> <span class="unit">次</span></div></div>
-        <div class="kpi"><div class="label">🚶 目前狀態</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiState">臥床休息</div></div>
-        <div class="kpi"><div class="label">🚽 本次停留</div><div class="value"><span id="kpiDwell">0</span> <span class="unit">秒</span></div></div>
-        <div class="kpi"><div class="label">💡 夜燈</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiLight">關閉</div></div>
+        <div class="kpi"><div class="label">🌙 今晚起床次數</div><div class="value"><span id="kpiTrips">--</span> <span class="unit">次</span></div></div>
+        <div class="kpi"><div class="label">🚶 目前狀態</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiState">等待裝置…</div></div>
+        <div class="kpi"><div class="label">🚽 本次停留</div><div class="value"><span id="kpiDwell">--</span> <span class="unit">秒</span></div></div>
+        <div class="kpi"><div class="label">💡 夜燈</div><div class="value" style="font-size:20px;padding-top:4px" id="kpiLight">--</div></div>
       </div>
-      <div class="controls" aria-label="模擬情境">
-        <button class="primary" id="btnPlay">⏸️ 暫停模擬</button>
-        <button data-scenario="normal" class="scenario active">✅ 正常如廁</button>
-        <button data-scenario="timeout" class="scenario">⏰ 久坐超時</button>
-        <button data-scenario="fall" class="scenario">🚨 無動作警示</button>
-        <button data-scenario="frequent" class="scenario">🔁 頻繁夜尿</button>
-        <label class="muted">速度
-          <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
-        </label>
+
+      <div class="controls" aria-label="資料模式">
+        <button class="primary active" id="btnReal" type="button">📡 真實模式（MQTT）</button>
+        <button id="btnDemo" type="button">🧪 示範數據</button>
       </div>
-      <p class="muted">模擬模式：不需硬體即可展示完整流程。接上 ESP32 後，同一套欄位可改由 MQTT 即時資料驅動。</p>
+
+      <div id="realControls">
+        <div class="conn-form">
+          <label>MQTT Broker（WSS）
+            <input type="text" id="brokerInput" value="wss://broker.emqx.io:8084/mqtt" spellcheck="false">
+          </label>
+          <label>主題前綴（Topic Prefix）
+            <input type="text" id="topicInput" value="home/night-bathroom" spellcheck="false">
+          </label>
+          <button id="btnConnect" type="button">🔌 連線／重新連線</button>
+        </div>
+        <p class="muted">預設真實模式：訂閱 <code id="topicPreview">home/night-bathroom/{state,alert,availability}</code>。
+        韌體的 broker 為佔位符（<code>YOUR_MQTT_BROKER</code>），部署時請讓韌體與此處填同一個 broker；裝置未上線時不顯示假數據，僅顯示等待連線。</p>
+      </div>
+
+      <div id="demoControls" hidden>
+        <div class="controls" aria-label="示範情境">
+          <button class="primary" id="btnPlay" type="button">⏸️ 暫停示範</button>
+          <button data-scenario="normal" class="scenario active" type="button">✅ 正常如廁</button>
+          <button data-scenario="timeout" class="scenario" type="button">⏰ 久坐超時</button>
+          <button data-scenario="fall" class="scenario" type="button">🚨 無動作警示</button>
+          <button data-scenario="frequent" class="scenario" type="button">🔁 頻繁夜尿</button>
+          <label class="muted">速度
+            <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
+          </label>
+        </div>
+        <p class="muted">示範數據模式：以下為模擬值，非真實裝置資料。切回「真實模式」即恢復 MQTT 即時監看。</p>
+      </div>
     </div>
 
     <div class="card">
@@ -140,15 +166,15 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
         <div class="gauge" aria-label="AI 風險分數儀表">
           <svg width="148" height="148" viewBox="0 0 148 148">
             <circle cx="74" cy="74" r="62" fill="none" stroke="#263a5c" stroke-width="14"/>
-            <circle id="gaugeArc" cx="74" cy="74" r="62" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-dasharray="389.6" stroke-dashoffset="330"/>
+            <circle id="gaugeArc" cx="74" cy="74" r="62" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round" stroke-dasharray="389.6" stroke-dashoffset="389.6"/>
           </svg>
-          <div class="center"><div><div class="score" id="riskScore">15</div><div class="level" id="riskLevel">低風險</div></div></div>
+          <div class="center"><div><div class="score" id="riskScore">--</div><div class="level" id="riskLevel">等待資料</div></div></div>
         </div>
         <div style="flex:1;min-width:180px">
           <div class="muted">離床頻率</div><div class="progress"><i id="barFreq"></i></div>
-          <div class="muted">移動速度異常</div><div class="progress"><i id="barSpeed"></i></div>
+          <div class="muted">移動狀態</div><div class="progress"><i id="barSpeed"></i></div>
           <div class="muted">停留時間</div><div class="progress"><i id="barDwell"></i></div>
-          <p id="riskReason">目前作息穩定，移動路徑完整，未見異常停留。</p>
+          <p id="riskReason">等待裝置資料…</p>
         </div>
       </div>
     </div>
@@ -158,7 +184,7 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
     <h2>🧭 夜間路徑即時追蹤</h2>
     <p>依序點亮代表感測事件成立；若順序中斷或停在同一節點過久，系統會提高風險分數並發出提醒。</p>
     <div class="path" id="path">
-      <div class="node active" data-node="bed"><div class="emoji">🛏️</div><b>床邊</b><div class="muted">壓力墊</div></div>
+      <div class="node" data-node="bed"><div class="emoji">🛏️</div><b>床邊</b><div class="muted">壓力墊</div></div>
       <div class="arrow">→</div>
       <div class="node" data-node="hall"><div class="emoji">🚶</div><b>走道</b><div class="muted">PIR + 夜燈</div></div>
       <div class="arrow">→</div>
@@ -169,12 +195,12 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
   </section>
 
   <section class="grid" aria-label="感測器卡片">
-    <article class="card sensor"><div class="icon">🛏️</div><div><h3>床邊壓力墊</h3><div class="big" id="bedVal">臥床中</div><div class="muted" id="bedSub">壓力穩定，未離床</div></div><span class="state ok" id="bedState">正常</span></article>
-    <article class="card sensor"><div class="icon">👀</div><div><h3>走道 PIR</h3><div class="big" id="pirVal">無移動</div><div class="muted" id="pirSub">HC-SR501 人體紅外線</div></div><span class="state idle" id="pirState">待機</span></article>
-    <article class="card sensor"><div class="icon">🚪</div><div><h3>浴室門磁</h3><div class="big" id="doorVal">關閉</div><div class="muted" id="doorSub">磁簧開關 reed switch</div></div><span class="state idle" id="doorState">待機</span></article>
-    <article class="card sensor"><div class="icon">⏱️</div><div><h3>如廁停留計時</h3><div class="big"><span id="dwellVal">0</span> 秒</div><div class="muted">提醒門檻 <span id="dwellLimit">600</span> 秒（模擬加速顯示）</div></div><span class="state ok" id="dwellState">正常</span></article>
-    <article class="card sensor"><div class="icon">💡</div><div><h3>走道夜燈</h3><div class="big" id="lightVal">關閉</div><div class="muted">離床自動點亮，回床延遲熄滅</div></div><span class="state idle" id="lightState">待機</span></article>
-    <article class="card sensor"><div class="icon">📡</div><div><h3>MQTT 上報</h3><div class="big" id="mqttVal">每 5 秒</div><div class="muted"><code>home/night-bathroom/state</code></div></div><span class="state ok" id="mqttState">已連線（模擬）</span></article>
+    <article class="card sensor"><div class="icon">🛏️</div><div><h3>床邊壓力墊</h3><div class="big" id="bedVal">--</div><div class="muted" id="bedSub">等待裝置資料…</div></div><span class="state idle" id="bedState">等待</span></article>
+    <article class="card sensor"><div class="icon">👀</div><div><h3>走道 PIR</h3><div class="big" id="pirVal">--</div><div class="muted" id="pirSub">等待裝置資料…</div></div><span class="state idle" id="pirState">等待</span></article>
+    <article class="card sensor"><div class="icon">🚪</div><div><h3>浴室門磁</h3><div class="big" id="doorVal">--</div><div class="muted" id="doorSub">等待裝置資料…</div></div><span class="state idle" id="doorState">等待</span></article>
+    <article class="card sensor"><div class="icon">⏱️</div><div><h3>如廁停留計時</h3><div class="big"><span id="dwellVal">--</span> 秒</div><div class="muted">提醒門檻 600 秒（韌體 DWELL_TIMEOUT）</div></div><span class="state idle" id="dwellState">等待</span></article>
+    <article class="card sensor"><div class="icon">💡</div><div><h3>走道夜燈</h3><div class="big" id="lightVal">--</div><div class="muted">離床自動點亮，回床延遲熄滅</div></div><span class="state idle" id="lightState">等待</span></article>
+    <article class="card sensor"><div class="icon">📡</div><div><h3>MQTT 上報</h3><div class="big" id="mqttVal">等待連線</div><div class="muted"><code id="stateTopicLabel">home/night-bathroom/state</code></div></div><span class="state idle" id="mqttState">等待</span></article>
   </section>
 
   <section class="charts">
@@ -186,14 +212,14 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
     <div class="card">
       <h2>🌙 每小時起床次數</h2>
       <canvas id="chartHourly" width="520" height="320" aria-label="每小時起床次數圖"></canvas>
-      <div class="legend"><span>22:00–06:00 夜間分布，頻繁起床會納入風險評估</span></div>
+      <div class="legend"><span id="hourlyNote">真實模式僅累計本次開啟頁面後收到的離床事件；示範模式為模擬分布</span></div>
     </div>
   </section>
 
   <section class="two">
     <div class="card">
       <h2>🔔 即時事件與警示</h2>
-      <ul class="alerts" id="alerts"></ul>
+      <ul class="alerts" id="alerts"><li><span class="time">--:--:--</span><div><span class="tag info">等待</span><b>等待裝置事件…</b><div class="muted">真實模式顯示 MQTT alert 主題事件；示範模式顯示模擬事件。</div></div></li></ul>
     </div>
     <div class="card">
       <h2>🔌 硬體與 MQTT</h2>
@@ -205,10 +231,11 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
           <tr><td>輸出</td><td>夜燈繼電器／MOSFET、蜂鳴器（可選）</td></tr>
           <tr><td>狀態主題</td><td><code>home/night-bathroom/state</code></td></tr>
           <tr><td>警示主題</td><td><code>home/night-bathroom/alert</code></td></tr>
+          <tr><td>可用性主題</td><td><code>home/night-bathroom/availability</code>（online / offline）</td></tr>
           <tr><td>指令主題</td><td><code>home/night-bathroom/cmd</code></td></tr>
         </tbody>
       </table>
-      <p class="muted">韌體位於 <code>firmware/night-bathroom-safety-guard.ino</code>，Wi-Fi 僅使用佔位符，部署前請自行填入。</p>
+      <p class="muted">韌體位於 <code>firmware/night-bathroom-safety-guard.ino</code>，Wi-Fi 與 broker 僅使用佔位符，部署前請自行填入並與上方輸入欄一致。</p>
     </div>
   </section>
 
@@ -217,177 +244,407 @@ footer{color:var(--muted);text-align:center;padding:24px 0 0;font-size:13px}
     <p>本專案為居家輔助提醒與展示系統，<b>不是醫療器材</b>，不能取代醫療診斷、照護人員巡視或緊急救援。感測結果可能受安裝位置、環境與個人習慣影響；若長輩身體不適或發生跌倒，請立即聯絡家人、照護人員或緊急服務。</p>
   </section>
 
-  <footer>夜間如廁安全守護 Night Bathroom Safety Guard｜無攝影機、尊重隱私、讓家人睡得安心 🌙</footer>
+  <footer>夜間如廁安全守護 Night Bathroom Safety Guard｜預設真實模式（MQTT），示範數據需手動開啟｜無攝影機、尊重隱私 🌙</footer>
 </div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
-let playing = true, scenario = "normal", tick = 0, phase = 0, dwell = 0, trips = 2, risk = 15;
-let trendRisk = Array.from({length:48},(_,i)=>14+Math.sin(i/5)*4);
-let trendDwell = Array.from({length:48},()=>4);
-let hourly = [1,2,1,0,1,2,1,0]; // 22,23,00,01,02,03,04,05
-const phases = {
-  normal:    ["bed","hall","door","toilet","toilet","door","hall","bed"],
-  timeout:   ["bed","hall","door","toilet","toilet","toilet","toilet","toilet"],
-  fall:      ["bed","hall","hall","hall","hall","hall","hall","hall"],
-  frequent:  ["bed","hall","door","toilet","door","hall","bed","hall"]
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const nowTime = () => new Date().toLocaleTimeString("zh-TW",{hour12:false});
+const STALE_MS = 20000; // 韌體每 5 秒發布 state；逾 20 秒無新資料視為逾時
+
+let mode = "real";            // "real" | "demo"
+let client = null;
+let lastMsgAt = 0;
+let trendRisk = [], trendDwell = [];
+let hourly = [0,0,0,0,0,0,0,0]; // 22,23,00,01,02,03,04,05
+let prevInBed = null;
+
+// 韌體 state 值 → 顯示文字 / 路徑節點
+const STATE_TEXT = {
+  in_bed:"臥床休息", bed_exit:"已離床", hallway:"走道移動中",
+  in_bathroom:"如廁中", returning:"回床中", unknown:"未知狀態"
 };
-const phaseText = {bed:"臥床休息",hall:"走道移動中",door:"浴室門口",toilet:"如廁中"};
+const STATE_NODE = {
+  in_bed:"bed", bed_exit:"hall", hallway:"hall",
+  in_bathroom:"toilet", returning:"hall"
+};
 
-function nowTime(){ return new Date().toLocaleTimeString("zh-TW",{hour12:false}); }
-function addAlert(level,title,msg){
-  const li=document.createElement("li");
-  const tag = level==="danger"?"緊急":level==="warn"?"提醒":"資訊";
-  li.innerHTML = `<span class="time">${nowTime()}</span><div><span class="tag ${level}">${tag}</span><b></b><div class="muted"></div></div>`;
-  li.querySelector("b").textContent = title;
-  li.querySelector(".muted").textContent = msg;
-  const list=$("alerts"); list.prepend(li);
-  while(list.children.length>12) list.lastChild.remove();
+function setConn(kind, text){
+  $("connDot").className = "dot" + (kind === "ok" ? " ok" : kind === "danger" ? " danger" : "");
+  $("connState").textContent = text;
 }
-function setState(id,text,cls){ const el=$(id); el.textContent=text; el.className="state "+cls; }
+function setState(id, text, cls){ const el = $(id); el.textContent = text; el.className = "state " + cls; }
 
-function computeRisk(node){
-  let base = {bed:12,hall:28,door:32,toilet:38}[node] || 15;
-  if(scenario==="timeout") base += clamp(dwell/6,0,48);
-  if(scenario==="fall" && node==="hall") base += clamp(phase*9,0,58);
-  if(scenario==="frequent") base += 24;
-  return Math.round(clamp(base + Math.sin(tick/3)*3, 4, 98));
+function addAlert(level, title, msg){
+  const list = $("alerts");
+  if (list.children.length === 1 && list.querySelector(".tag") &&
+      list.querySelector(".tag").textContent === "等待") list.innerHTML = "";
+  const li = document.createElement("li");
+  const tag = level === "danger" ? "緊急" : level === "warn" ? "提醒" : "資訊";
+  const time = document.createElement("span"); time.className = "time"; time.textContent = nowTime();
+  const wrap = document.createElement("div");
+  const tagEl = document.createElement("span"); tagEl.className = "tag " + level; tagEl.textContent = tag;
+  const head = document.createElement("b"); head.textContent = title;
+  const body = document.createElement("div"); body.className = "muted"; body.textContent = msg;
+  wrap.append(tagEl, head, body);
+  li.append(time, wrap);
+  list.prepend(li);
+  while (list.children.length > 12) list.lastChild.remove();
 }
 
-function render(node){
-  dwell = node==="toilet" ? dwell + 15 : (node==="bed" ? 0 : dwell);
-  risk = computeRisk(node);
+// 統一渲染：真實與示範共用同一組欄位（對齊韌體 state payload）
+function render(d){
+  // d: {device, state, in_bed, pir_motion, door_open, night_light,
+  //     dwell_sec, trips_tonight, risk_score, uptime_sec}
+  const node = STATE_NODE[d.state] || (d.in_bed ? "bed" : "hall");
+  const dwell = Number.isFinite(d.dwell_sec) ? d.dwell_sec : 0;
+  const trips = Number.isFinite(d.trips_tonight) ? d.trips_tonight : null;
+  const risk = Number.isFinite(d.risk_score) ? clamp(Math.round(d.risk_score), 0, 100) : null;
+
   $("clock").textContent = nowTime();
-  $("kpiTrips").textContent = trips;
-  $("kpiState").textContent = phaseText[node];
+  $("kpiTrips").textContent = trips === null ? "--" : trips;
+  $("kpiState").textContent = STATE_TEXT[d.state] || d.state || "--";
   $("kpiDwell").textContent = dwell;
   $("dwellVal").textContent = dwell;
-  const lightOn = node!=="bed";
-  $("kpiLight").textContent = lightOn ? "開啟" : "關閉";
-  $("lightVal").textContent = lightOn ? "開啟（暖光）" : "關閉";
-  setState("lightState", lightOn?"運作中":"待機", lightOn?"ok":"idle");
+  $("kpiLight").textContent = d.night_light ? "開啟" : "關閉";
+  $("lightVal").textContent = d.night_light ? "開啟（暖光）" : "關閉";
+  setState("lightState", d.night_light ? "運作中" : "待機", d.night_light ? "ok" : "idle");
 
-  $("bedVal").textContent = node==="bed" ? "臥床中" : "已離床";
-  $("bedSub").textContent = node==="bed" ? "壓力穩定，未離床" : "壓力墊釋放，判定離床";
-  setState("bedState", node==="bed"?"正常":"離床中", node==="bed"?"ok":"warn");
+  $("bedVal").textContent = d.in_bed ? "臥床中" : "已離床";
+  $("bedSub").textContent = d.in_bed ? "壓力穩定，未離床" : "壓力墊釋放，判定離床";
+  setState("bedState", d.in_bed ? "正常" : "離床中", d.in_bed ? "ok" : "warn");
 
-  const moving = node==="hall" && scenario!=="fall";
-  $("pirVal").textContent = node==="hall" ? (scenario==="fall" ? "長時間無動作" : "偵測到移動") : "無移動";
-  $("pirSub").textContent = scenario==="fall" && node==="hall" ? "PIR 觸發後逾時未再移動，請查看" : "HC-SR501 人體紅外線";
-  setState("pirState", scenario==="fall"&&node==="hall"?"警示":moving?"移動中":"待機",
-           scenario==="fall"&&node==="hall"?"danger":moving?"warn":"idle");
+  $("pirVal").textContent = d.pir_motion ? "偵測到移動" : "無移動";
+  $("pirSub").textContent = "HC-SR501 人體紅外線";
+  setState("pirState", d.pir_motion ? "移動中" : "待機", d.pir_motion ? "warn" : "idle");
 
-  const doorOpen = node==="door" || node==="toilet";
-  $("doorVal").textContent = doorOpen ? "開啟／已進入" : "關閉";
-  $("doorSub").textContent = doorOpen ? "門磁分離，進入浴室計時" : "磁簧開關 reed switch";
-  setState("doorState", doorOpen?"已進入":"待機", doorOpen?"warn":"idle");
+  $("doorVal").textContent = d.door_open ? "開啟" : "關閉";
+  $("doorSub").textContent = d.door_open ? "門磁分離" : "磁簧開關 reed switch";
+  setState("doorState", d.door_open ? "已開啟" : "待機", d.door_open ? "warn" : "idle");
 
-  const dwellWarn = dwell>=180, dwellDanger = dwell>=300;
-  setState("dwellState", dwellDanger?"超時警示":dwellWarn?"接近門檻":"正常",
-           dwellDanger?"danger":dwellWarn?"warn":"ok");
+  const dwellWarn = dwell >= 420, dwellDanger = dwell >= 600;
+  setState("dwellState", dwellDanger ? "超時警示" : dwellWarn ? "接近門檻" : "正常",
+           dwellDanger ? "danger" : dwellWarn ? "warn" : "ok");
 
-  document.querySelectorAll(".node").forEach(n=>{
-    n.classList.toggle("active", n.dataset.node===node);
-    n.classList.toggle("alert", (scenario==="fall"&&n.dataset.node==="hall"&&risk>=70) ||
-                                 (scenario==="timeout"&&n.dataset.node==="toilet"&&risk>=70));
+  document.querySelectorAll(".node").forEach(n => {
+    const active = n.dataset.node === node ||
+      (n.dataset.node === "door" && d.door_open && node === "toilet");
+    n.classList.toggle("active", active);
+    n.classList.toggle("alert", active && risk !== null && risk >= 70);
   });
 
-  $("riskScore").textContent = risk;
-  const level = risk>=70?"高風險":risk>=40?"中風險":"低風險";
-  $("riskLevel").textContent = level;
-  const arc=$("gaugeArc"), circ=389.6;
-  arc.style.strokeDashoffset = String(circ*(1-risk/100));
-  arc.style.stroke = risk>=70?"#fb7185":risk>=40?"#fbbf24":"#34d399";
-  $("barFreq").style.width = clamp((scenario==="frequent"?82:trips*14),5,100)+"%";
-  $("barSpeed").style.width = clamp(scenario==="fall"?88:node==="hall"?42:16,5,100)+"%";
-  $("barDwell").style.width = clamp(dwell/4,4,100)+"%";
-  $("riskReason").textContent =
-    risk>=70 ? "風險偏高：停留或無動作時間過長，建議家人立即查看。" :
-    risk>=40 ? "夜間活動中：路徑與停留時間持續監測中。" :
-               "目前作息穩定，移動路徑完整，未見異常停留。";
+  $("riskScore").textContent = risk === null ? "--" : risk;
+  $("riskLevel").textContent = risk === null ? "等待資料"
+    : risk >= 70 ? "高風險" : risk >= 40 ? "中風險" : "低風險";
+  const arc = $("gaugeArc"), circ = 389.6;
+  arc.style.strokeDashoffset = String(circ * (1 - (risk || 0)/100));
+  arc.style.stroke = risk === null ? "#34d399" : risk >= 70 ? "#fb7185" : risk >= 40 ? "#fbbf24" : "#34d399";
+  $("barFreq").style.width = clamp((trips || 0) * 16, 0, 100) + "%";
+  $("barSpeed").style.width = (d.pir_motion ? 55 : d.in_bed ? 10 : 35) + "%";
+  $("barDwell").style.width = clamp(dwell / 6, 0, 100) + "%";
+  $("riskReason").textContent = risk === null ? "等待裝置資料…"
+    : risk >= 70 ? "風險偏高：停留或無動作時間過長，建議家人立即查看。"
+    : risk >= 40 ? "夜間活動中：路徑與停留時間持續監測中。"
+    : "目前作息穩定，移動路徑完整，未見異常停留。";
 
-  trendRisk.push(risk); trendRisk.shift();
-  trendDwell.push(clamp(dwell/4,0,100)); trendDwell.shift();
+  if (risk !== null){
+    trendRisk.push(risk); if (trendRisk.length > 48) trendRisk.shift();
+    trendDwell.push(clamp(dwell / 6, 0, 100)); if (trendDwell.length > 48) trendDwell.shift();
+  }
   drawTrend(); drawHourly();
 }
 
-function drawLine(ctx,data,w,h,color){
-  ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin="round";
-  data.forEach((v,i)=>{
-    const x=34+(w-48)*i/(data.length-1), y=h-28-(h-52)*clamp(v,0,100)/100;
-    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
-  }); ctx.stroke();
-}
-function drawTrend(){
-  const c=$("chartTrend"),ctx=c.getContext("2d"),w=c.width,h=c.height;
-  ctx.clearRect(0,0,w,h);
-  ctx.strokeStyle="rgba(159,179,209,.22)";ctx.lineWidth=1;ctx.fillStyle="#9fb3d1";ctx.font="13px sans-serif";
-  [0,25,50,75,100].forEach(v=>{const y=h-28-(h-52)*v/100;ctx.beginPath();ctx.moveTo(34,y);ctx.lineTo(w-14,y);ctx.stroke();ctx.fillText(String(v),6,y+4);});
-  const y70=h-28-(h-52)*.7;ctx.strokeStyle="rgba(251,113,133,.75)";ctx.setLineDash([7,6]);
-  ctx.beginPath();ctx.moveTo(34,y70);ctx.lineTo(w-14,y70);ctx.stroke();ctx.setLineDash([]);
-  drawLine(ctx,trendDwell,w,h,"#fbbf24"); drawLine(ctx,trendRisk,w,h,"#38bdf8");
-}
-function drawHourly(){
-  const c=$("chartHourly"),ctx=c.getContext("2d"),w=c.width,h=c.height;
-  const labels=["22時","23時","00時","01時","02時","03時","04時","05時"];
-  ctx.clearRect(0,0,w,h);ctx.font="13px sans-serif";
-  const max=Math.max(4,...hourly), bw=(w-56)/hourly.length;
-  hourly.forEach((v,i)=>{
-    const bh=(h-70)*v/max,x=34+i*bw+8,y=h-38-bh;
-    ctx.fillStyle=i===5?"#818cf8":"#38bdf8";
-    ctx.beginPath();ctx.roundRect(x,y,bw-16,bh,7);ctx.fill();
-    ctx.fillStyle="#eef4ff";ctx.textAlign="center";ctx.fillText(String(v),x+(bw-16)/2,y-7);
-    ctx.fillStyle="#9fb3d1";ctx.fillText(labels[i],x+(bw-16)/2,h-14);
-  }); ctx.textAlign="left";
+function clearDisplay(){
+  trendRisk = []; trendDwell = []; prevInBed = null; lastMsgAt = 0;
+  $("kpiTrips").textContent = "--";
+  $("kpiState").textContent = mode === "real" ? "等待裝置…" : "示範準備中…";
+  $("kpiDwell").textContent = "--"; $("dwellVal").textContent = "--";
+  $("kpiLight").textContent = "--"; $("lightVal").textContent = "--";
+  ["bedVal","pirVal","doorVal"].forEach(id => $(id).textContent = "--");
+  ["bedSub","pirSub","doorSub"].forEach(id => $(id).textContent =
+    mode === "real" ? "等待裝置資料…" : "示範數據");
+  ["bedState","pirState","doorState","dwellState","lightState","mqttState"]
+    .forEach(id => setState(id, "等待", "idle"));
+  $("mqttVal").textContent = mode === "real" ? "等待連線" : "示範模式";
+  document.querySelectorAll(".node").forEach(n => n.classList.remove("active","alert"));
+  $("riskScore").textContent = "--"; $("riskLevel").textContent = "等待資料";
+  $("gaugeArc").style.strokeDashoffset = "389.6";
+  ["barFreq","barSpeed","barDwell"].forEach(id => $(id).style.width = "0%");
+  $("riskReason").textContent = mode === "real" ? "等待裝置資料…" : "示範數據準備中…";
+  $("alerts").innerHTML = '<li><span class="time">--:--:--</span><div>' +
+    '<span class="tag info">等待</span><b>' +
+    (mode === "real" ? "等待裝置事件…" : "示範模式：尚無事件") +
+    '</b><div class="muted">' +
+    (mode === "real" ? "真實模式顯示 MQTT alert 主題事件。" : "示範模式顯示模擬事件。") +
+    "</div></div></li>";
+  drawTrend(); drawHourly();
 }
 
-let lastNode="bed", alerted=false;
-function step(){
-  if(!playing) return;
-  tick++;
-  const seq=phases[scenario], node=seq[phase%seq.length];
-  if(node!==lastNode){
-    if(node==="hall"&&lastNode==="bed"){trips++;hourly[5]=Math.min(6,hourly[5]+ (scenario==="frequent"?1:0));addAlert("info","偵測到離床","壓力墊釋放，走道夜燈已自動開啟。");}
-    if(node==="toilet") addAlert("info","已進入浴室","門磁觸發，開始如廁停留計時。");
-    if(node==="bed"&&lastNode!=="bed"){addAlert("info","已安全回床","路徑完整結束，夜燈將延遲熄滅。");alerted=false;dwell=0;}
-    lastNode=node;
+function drawLine(ctx, data, w, h, color){
+  if (data.length < 2) return;
+  ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineJoin = "round";
+  data.forEach((v,i) => {
+    const x = 34 + (w-48) * i / 47, y = h-28 - (h-52) * clamp(v,0,100)/100;
+    if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+  });
+  ctx.stroke();
+}
+function drawTrend(){
+  const c = $("chartTrend"), ctx = c.getContext("2d"), w = c.width, h = c.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle = "rgba(159,179,209,.22)"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#9fb3d1"; ctx.font = "13px sans-serif";
+  [0,25,50,75,100].forEach(v => {
+    const y = h-28-(h-52)*v/100;
+    ctx.beginPath(); ctx.moveTo(34,y); ctx.lineTo(w-14,y); ctx.stroke();
+    ctx.fillText(String(v), 6, y+4);
+  });
+  const y70 = h-28-(h-52)*.7;
+  ctx.strokeStyle = "rgba(251,113,133,.75)"; ctx.setLineDash([7,6]);
+  ctx.beginPath(); ctx.moveTo(34,y70); ctx.lineTo(w-14,y70); ctx.stroke(); ctx.setLineDash([]);
+  if (trendRisk.length < 2){
+    ctx.fillStyle = "#9fb3d1"; ctx.textAlign = "center";
+    ctx.fillText(mode === "real" ? "等待裝置資料…" : "示範數據累積中…", w/2, h/2);
+    ctx.textAlign = "left";
+    return;
   }
-  render(node);
-  if(risk>=70&&!alerted){
-    alerted=true;
-    addAlert("danger", scenario==="fall"?"走道長時間無動作":"如廁停留超時",
-      "AI 風險分數 "+risk+"，已透過 MQTT 發送警示，請家人查看。");
-  } else if(risk>=45&&scenario==="frequent"&&tick%8===0){
-    addAlert("warn","今晚起床較頻繁","頻繁夜尿已納入風險評估，建議白天留意飲水與作息。");
+  drawLine(ctx, trendDwell, w, h, "#fbbf24");
+  drawLine(ctx, trendRisk, w, h, "#38bdf8");
+}
+function drawHourly(){
+  const c = $("chartHourly"), ctx = c.getContext("2d"), w = c.width, h = c.height;
+  const labels = ["22時","23時","00時","01時","02時","03時","04時","05時"];
+  ctx.clearRect(0,0,w,h); ctx.font = "13px sans-serif";
+  const max = Math.max(4, ...hourly), bw = (w-56)/hourly.length;
+  hourly.forEach((v,i) => {
+    const bh = (h-70)*v/max, x = 34+i*bw+8, y = h-38-bh;
+    ctx.fillStyle = i === 5 ? "#818cf8" : "#38bdf8";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, bw-16, Math.max(bh,2), 7); else ctx.rect(x, y, bw-16, Math.max(bh,2));
+    ctx.fill();
+    ctx.fillStyle = "#eef4ff"; ctx.textAlign = "center";
+    ctx.fillText(String(v), x+(bw-16)/2, y-7);
+    ctx.fillStyle = "#9fb3d1"; ctx.fillText(labels[i], x+(bw-16)/2, h-14);
+  });
+  ctx.textAlign = "left";
+}
+
+// ---------- 真實模式：MQTT over WSS（broker/topic 可輸入） ----------
+function topics(){
+  const prefix = $("topicInput").value.trim().replace(/\/+$/,"") || "home/night-bathroom";
+  return { prefix,
+           state: prefix + "/state",
+           alert: prefix + "/alert",
+           availability: prefix + "/availability" };
+}
+function refreshTopicLabels(){
+  const t = topics();
+  $("topicPreview").textContent = t.prefix + "/{state,alert,availability}";
+  $("stateTopicLabel").textContent = t.state;
+}
+function disconnectReal(){
+  if (client){ try { client.end(true); } catch (e) {} client = null; }
+}
+function connectReal(){
+  disconnectReal();
+  refreshTopicLabels();
+  const broker = $("brokerInput").value.trim() || "wss://broker.emqx.io:8084/mqtt";
+  const t = topics();
+  if (typeof mqtt === "undefined"){
+    setConn("danger", "真實模式 · MQTT.js CDN 載入失敗，請檢查網路後重新整理");
+    $("mqttVal").textContent = "CDN 載入失敗"; setState("mqttState","錯誤","danger");
+    return;
+  }
+  setConn("warn", "真實模式 · 連線 MQTT 中…");
+  $("mqttVal").textContent = "連線中…"; setState("mqttState","連線中","warn");
+  client = mqtt.connect(broker, {
+    clientId: "night-bathroom-dashboard-" + Math.random().toString(16).slice(2, 10),
+    clean: true, reconnectPeriod: 5000, connectTimeout: 10000
+  });
+  client.on("connect", () => {
+    if (mode !== "real") return;
+    client.subscribe([t.state, t.alert, t.availability], {qos:1});
+    setConn("warn", lastMsgAt ? "真實模式 · MQTT 已連線" : "真實模式 · MQTT 已連線，等待裝置上線…");
+    $("mqttVal").textContent = "已連線，等待裝置";
+    setState("mqttState","等待裝置","warn");
+  });
+  client.on("reconnect", () => { if (mode === "real") setConn("warn","真實模式 · MQTT 重新連線中…"); });
+  client.on("offline",   () => { if (mode === "real") setConn("warn","真實模式 · MQTT 離線，等待重連…"); });
+  client.on("error", err => {
+    if (mode !== "real") return;
+    setConn("danger", "真實模式 · MQTT 連線錯誤：" + (err && err.message ? err.message : err));
+    $("mqttVal").textContent = "連線錯誤"; setState("mqttState","錯誤","danger");
+  });
+  client.on("message", (topic, payload) => {
+    if (mode !== "real") return;
+    const text = payload.toString();
+    if (topic === t.availability){
+      if (text.trim() === "offline"){
+        setConn("danger", "真實模式 · 裝置離線（availability: offline）");
+        $("mqttVal").textContent = "裝置離線"; setState("mqttState","離線","danger");
+      } else if (text.trim() === "online" && !lastMsgAt){
+        setConn("warn", "真實模式 · 裝置在線，等待狀態資料…");
+      }
+      return;
+    }
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { return; }
+    if (topic === t.state){
+      lastMsgAt = Date.now();
+      // 真實模式每小時分布：本次開啟頁面後實際收到的離床事件
+      if (prevInBed === true && data.in_bed === false){
+        const hour = new Date().getHours();
+        const idx = [22,23,0,1,2,3,4,5].indexOf(hour);
+        if (idx >= 0) hourly[idx]++;
+      }
+      prevInBed = data.in_bed;
+      render(data);
+      const risk = Number.isFinite(data.risk_score) ? data.risk_score : 0;
+      setConn(risk >= 70 ? "danger" : "ok",
+        "真實模式 · 裝置即時資料" + (data.device ? "（" + data.device + "）" : ""));
+      $("mqttVal").textContent = "每 5 秒上報";
+      setState("mqttState","已連線","ok");
+    } else if (topic === t.alert){
+      const type = data.type || "alert";
+      const level = (type === "dwell_timeout" || type === "no_motion") ? "danger"
+                  : type === "dwell_warn" ? "warn" : "info";
+      const title = {bed_exit:"偵測到離床", returned_to_bed:"已安全回床",
+                     bathroom_enter:"已進入浴室", dwell_warn:"如廁停留接近門檻",
+                     dwell_timeout:"如廁停留超時", no_motion:"走道長時間無動作"}[type] || type;
+      addAlert(level, title,
+        (data.message || "") + "（風險 " + (data.risk_score ?? "--") +
+        "，今晚第 " + (data.trips_tonight ?? "--") + " 次）");
+    }
+  });
+}
+// 資料逾時檢查：retained 舊值或裝置斷線後不再冒充即時
+setInterval(() => {
+  $("clock").textContent = nowTime();
+  if (mode !== "real" || !lastMsgAt) return;
+  const age = Date.now() - lastMsgAt;
+  if (age > STALE_MS){
+    setConn("warn", "真實模式 · 裝置資料逾時（" + Math.round(age/1000) + " 秒未更新），等待裝置…");
+    $("mqttVal").textContent = "資料逾時"; setState("mqttState","逾時","warn");
+  }
+}, 2000);
+
+// ---------- 示範模式（僅按下「示範數據」後啟動） ----------
+let playing = true, scenario = "normal", phase = 0, demoTimer = null;
+let dDwell = 0, dTrips = 2, dLastNode = "bed", dAlerted = false, dTick = 0;
+const phases = {
+  normal:   ["bed","hall","door","toilet","toilet","door","hall","bed"],
+  timeout:  ["bed","hall","door","toilet","toilet","toilet","toilet","toilet"],
+  fall:     ["bed","hall","hall","hall","hall","hall","hall","hall"],
+  frequent: ["bed","hall","door","toilet","door","hall","bed","hall"]
+};
+const NODE_STATE = {bed:"in_bed", hall:"hallway", door:"hallway", toilet:"in_bathroom"};
+
+function demoRisk(node){
+  let base = {bed:12, hall:28, door:32, toilet:38}[node] || 15;
+  if (scenario === "timeout") base += clamp(dDwell/6, 0, 48);
+  if (scenario === "fall" && node === "hall") base += clamp(phase*9, 0, 58);
+  if (scenario === "frequent") base += 24;
+  return Math.round(clamp(base + Math.sin(dTick/3)*3, 4, 98));
+}
+function demoStep(){
+  if (!playing || mode !== "demo") return;
+  dTick++;
+  const seq = phases[scenario], node = seq[phase % seq.length];
+  if (node !== dLastNode){
+    if (node === "hall" && dLastNode === "bed"){
+      dTrips++;
+      if (scenario === "frequent") hourly[5] = Math.min(6, hourly[5]+1);
+      addAlert("info","偵測到離床","壓力墊釋放，走道夜燈已自動開啟。（示範）");
+    }
+    if (node === "toilet") addAlert("info","已進入浴室","門磁觸發，開始如廁停留計時。（示範）");
+    if (node === "bed" && dLastNode !== "bed"){
+      addAlert("info","已安全回床","路徑完整結束，夜燈將延遲熄滅。（示範）");
+      dAlerted = false; dDwell = 0;
+    }
+    dLastNode = node;
+  }
+  dDwell = node === "toilet" ? dDwell + 15 : (node === "bed" ? 0 : dDwell);
+  const risk = demoRisk(node);
+  render({
+    device:"night-bathroom-guard-01（示範）",
+    state: NODE_STATE[node],
+    in_bed: node === "bed",
+    pir_motion: node === "hall" && scenario !== "fall",
+    door_open: node === "door" || node === "toilet",
+    night_light: node !== "bed",
+    dwell_sec: dDwell, trips_tonight: dTrips, risk_score: risk
+  });
+  setConn(risk >= 70 ? "danger" : "ok", "示範數據 · 非真實裝置");
+  $("mqttVal").textContent = "示範模式"; setState("mqttState","示範","idle");
+  if (risk >= 70 && !dAlerted){
+    dAlerted = true;
+    addAlert("danger", scenario === "fall" ? "走道長時間無動作" : "如廁停留超時",
+      "AI 風險分數 " + risk + "，請家人查看。（示範）");
+  } else if (risk >= 45 && scenario === "frequent" && dTick % 8 === 0){
+    addAlert("warn","今晚起床較頻繁","頻繁夜尿已納入風險評估，建議白天留意飲水與作息。（示範）");
   }
   phase++;
 }
+function startDemoTimer(){
+  if (demoTimer) clearInterval(demoTimer);
+  demoTimer = setInterval(demoStep, 900 / Number($("speed").value));
+}
 
-$("btnPlay").addEventListener("click",()=>{
-  playing=!playing;
-  $("btnPlay").textContent=playing?"⏸️ 暫停模擬":"▶️ 繼續模擬";
-  $("connState").textContent=playing?"模擬模式運行中":"模擬已暫停";
+// ---------- 模式切換 ----------
+function setMode(next){
+  mode = next;
+  $("btnReal").classList.toggle("active", mode === "real");
+  $("btnDemo").classList.toggle("active", mode === "demo");
+  $("realControls").hidden = mode !== "real";
+  $("demoControls").hidden = mode !== "demo";
+  if (demoTimer){ clearInterval(demoTimer); demoTimer = null; }
+  if (mode === "real"){
+    hourly = [0,0,0,0,0,0,0,0];
+    clearDisplay();
+    connectReal();
+  } else {
+    disconnectReal();
+    hourly = [1,2,1,0,1,2,1,0];
+    clearDisplay();
+    // 預填示範趨勢（僅示範模式）
+    for (let i=0;i<48;i++){ trendRisk.push(14 + Math.sin(i/5)*4); trendDwell.push(4); }
+    playing = true; phase = 0; dDwell = 0; dTrips = scenario === "frequent" ? 5 : 2;
+    dLastNode = "bed"; dAlerted = false;
+    $("btnPlay").textContent = "⏸️ 暫停示範";
+    setConn("ok", "示範數據 · 非真實裝置");
+    addAlert("info","示範模式啟動","以下為模擬流程，切回真實模式即恢復 MQTT 即時監看。");
+    demoStep();
+    startDemoTimer();
+  }
+}
+$("btnReal").addEventListener("click", () => { if (mode !== "real") setMode("real"); });
+$("btnDemo").addEventListener("click", () => { if (mode !== "demo") setMode("demo"); });
+$("btnConnect").addEventListener("click", () => { if (mode === "real"){ clearDisplay(); connectReal(); } });
+$("brokerInput").addEventListener("change", refreshTopicLabels);
+$("topicInput").addEventListener("input", refreshTopicLabels);
+$("btnPlay").addEventListener("click", () => {
+  playing = !playing;
+  $("btnPlay").textContent = playing ? "⏸️ 暫停示範" : "▶️ 繼續示範";
 });
-document.querySelectorAll(".scenario").forEach(btn=>{
-  btn.addEventListener("click",()=>{
-    document.querySelectorAll(".scenario").forEach(b=>b.classList.remove("active"));
-    btn.classList.add("active"); scenario=btn.dataset.scenario;
-    phase=0; dwell=0; lastNode="bed"; alerted=false;
-    if(scenario==="frequent"){trips=5;hourly=[1,2,2,1,2,3,2,1];}
-    addAlert("info","切換模擬情境",btn.textContent.trim()+"，重新開始展示流程。");
-    step();
+document.querySelectorAll(".scenario").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".scenario").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    scenario = btn.dataset.scenario;
+    phase = 0; dDwell = 0; dLastNode = "bed"; dAlerted = false;
+    if (scenario === "frequent"){ dTrips = 5; hourly = [1,2,2,1,2,3,2,1]; }
+    addAlert("info","切換示範情境", btn.textContent.trim() + "，重新開始展示流程。");
+    demoStep();
   });
 });
-let timer=setInterval(step,900);
-$("speed").addEventListener("change",e=>{
-  clearInterval(timer); timer=setInterval(step,900/Number(e.target.value));
-});
-addAlert("info","系統啟動","模擬模式已啟動，感測器與 MQTT 狀態正常。");
-addAlert("info","夜間守護開始","22:00 後自動進入夜間模式，夜燈待命。");
-render("bed"); step();
-window.addEventListener("resize",()=>{drawTrend();drawHourly();});
+$("speed").addEventListener("change", () => { if (mode === "demo") startDemoTimer(); });
+window.addEventListener("resize", () => { drawTrend(); drawHourly(); });
+
+// 預設真實模式啟動
+refreshTopicLabels();
+setMode("real");
 </script>
 </body>
 </html>
